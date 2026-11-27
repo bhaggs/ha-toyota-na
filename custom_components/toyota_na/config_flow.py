@@ -21,7 +21,15 @@ from .const import (
     MAX_FETCH_MINUTES,
     MAX_POLL_HOURS,
 )
-from .oneapi import BRANDS, DEFAULT_BRAND, LoginBlocked, OneAuth, OneClient, get_brand
+from .oneapi import (
+    BRANDS,
+    DEFAULT_BRAND,
+    LoginBlocked,
+    LoginServerError,
+    OneAuth,
+    OneClient,
+    get_brand,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -54,6 +62,8 @@ class ToyotaNAConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     user_input["username"], user_input["password"]
                 )
                 return await self.async_step_otp()
+            except LoginServerError:
+                errors["base"] = "login_server_error"
             except LoginBlocked:
                 errors["base"] = "login_blocked"
             except AuthError:
@@ -84,6 +94,8 @@ class ToyotaNAConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 data = await self.async_get_entry_data(self.client, errors)
                 if data:
                     return await self.async_create_or_update_entry(data=data)
+            except LoginServerError:
+                errors["base"] = "login_server_error"
             except LoginBlocked:
                 errors["base"] = "login_blocked"
             except AuthError:
@@ -131,6 +143,8 @@ class ToyotaNAConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 "username": self.user_info["username"],
                 "password": self.user_info["password"],
             }
+        except LoginServerError:
+            errors["base"] = "login_server_error"
         except LoginBlocked:
             errors["base"] = "login_blocked"
         except AuthError:

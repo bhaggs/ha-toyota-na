@@ -22,6 +22,7 @@
         "not_logged_in": "Sign-in failed. Check that the brand matches your account, and your username and password.",
         "otp_not_logged_in": "Invalid Verification code",
         "login_blocked": "The login server blocked the request before checking your username and password. This usually means a VPN, a hosted server, or a location outside the service's region.",
+        "login_server_error": "The login server returned an error before checking your username and password. This is on the service's side, not your account; try again later.",
         "unknown": "Unexpected error."
       },
       "abort": {

@@ -1552,7 +1552,7 @@ async def s15_sign_in_failures():
     from toyota_na.exceptions import AuthError, LoginError
 
     from custom_components.toyota_na.const import BRAND
-    from custom_components.toyota_na.oneapi import OneAuth, auth as auth_mod
+    from custom_components.toyota_na.oneapi import OneAuth, OneClient, auth as auth_mod
 
     secret = "someone@example.com"
     body = json.dumps({"code": 401, "message": f"Login failure for {secret}"})
@@ -1651,6 +1651,24 @@ async def s15_sign_in_failures():
     wrong = await sign_in(401, json.dumps({"code": 401, "reason": "Unauthorized"}))
     check("a 401 is never a block", not isinstance(wrong, LoginBlocked), repr(wrong))
 
+    print("   -- login server failing --")
+    from custom_components.toyota_na.oneapi import LoginServerError
+
+    outage = await sign_in(500, '{"message": "Internal server error"}')
+    check("a 500 raises LoginServerError", isinstance(outage, LoginServerError), repr(outage))
+    check("...and the log says it is the service's side",
+          any(r[0] == logging.ERROR and "returned an error" in r[1] and "HTTP 500" in r[1]
+              for r in records), str(records))
+    check("...with no response body above debug",
+          not any("Internal server error" in r[1] for r in records if r[0] >= logging.WARNING),
+          str(records))
+    gateway_down = await sign_in(503, "<html>Service Unavailable</html>")
+    check("a 503 is a server error too", isinstance(gateway_down, LoginServerError),
+          repr(gateway_down))
+    check("a 401 is never a server error", not isinstance(wrong, LoginServerError), repr(wrong))
+    check("a 403 block is not a server error", not isinstance(gateway, LoginServerError),
+          repr(gateway))
+
     print("   -- what the form shows --")
 
     async def refuse(*_args, **_kwargs):
@@ -1684,13 +1702,38 @@ async def s15_sign_in_failures():
         result = await flow.async_step_otp({"code": "123456"})
     check("...at the code step too",
           result["errors"] == {"base": "login_blocked"}, str(result["errors"]))
+
+    async def fail(*_args, **_kwargs):
+        raise LoginServerError()
+
+    flow = config_flow.ToyotaNAConfigFlow()
+    flow.hass = new_hass()
+    with patch.object(OneAuth, "authorize", fail):
+        result = await flow.async_step_user(
+            {BRAND: "S", "username": "u", "password": "p"}
+        )
+    check("a server error shows login_server_error",
+          result["errors"] == {"base": "login_server_error"}, str(result["errors"]))
+    with patch.object(flow, "async_get_entry_data", fail):
+        result = await flow.async_step_otp({"code": "123456"})
+    check("...at the code step too",
+          result["errors"] == {"base": "login_server_error"}, str(result["errors"]))
+    with patch.object(OneAuth, "login", fail):
+        flow.client = OneClient(OneAuth(brand="S"))
+        flow.user_info = {"username": "u", "password": "p"}
+        flow.otp_info = {"code": "123456"}
+        errors = {}
+        await flow.async_get_entry_data(flow.client, errors)
+    check("...and when the code is exchanged for tokens",
+          errors == {"base": "login_server_error"}, str(errors))
     strings = json.loads(
         (REPO / "custom_components/toyota_na/translations/en.json").read_text()
     )["config"]["error"]
     check("the sign-in error points at the brand",
           "brand" in strings["not_logged_in"], strings["not_logged_in"])
     check("every error the flow sets has a message",
-          {"not_logged_in", "otp_not_logged_in", "login_blocked", "unknown"} <= strings.keys())
+          {"not_logged_in", "otp_not_logged_in", "login_blocked", "login_server_error",
+           "unknown"} <= strings.keys())
 
 
 async def s16_device_info():

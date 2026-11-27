@@ -51,6 +51,20 @@ class LoginBlocked(LoginError):
     """
 
 
+class LoginServerError(LoginError):
+    """The login server failed (HTTP 5xx) before deciding on the credentials.
+
+    An outage on the service's side, not a refusal: telling the user to
+    recheck their password while the server returns
+    {"message": "Internal server error"} sends them the wrong way
+    (bhaggs/ha-toyota-na#29).
+    """
+
+
+def _server_failed(status):
+    return 500 <= status < 600
+
+
 def _blocked_before_login(status, body):
     """Whether a refusal came from the gateway rather than the login service."""
     if status != 403:
@@ -171,7 +185,16 @@ class OneAuth:
                         # without debug logging; the body can carry account
                         # details, so it stays at debug.
                         blocked = _blocked_before_login(resp.status, body)
-                        if blocked:
+                        failed = _server_failed(resp.status)
+                        if failed:
+                            _LOGGER.error(
+                                "The %s login server returned an error (HTTP %d) "
+                                "before checking the credentials. This is on the "
+                                "service's side; try again later",
+                                self.brand.name,
+                                resp.status,
+                            )
+                        elif blocked:
                             _LOGGER.error(
                                 "Sign-in blocked before the %s login server checked "
                                 "the credentials (HTTP %d). This usually means a VPN, "
@@ -189,6 +212,8 @@ class OneAuth:
                         _LOGGER.debug(
                             "authenticate -> HTTP %d: %s", resp.status, body[:500]
                         )
+                        if failed:
+                            raise LoginServerError()
                         raise LoginBlocked() if blocked else LoginError()
                     data = json.loads(body)
                     if "tokenId" in data:
@@ -215,6 +240,15 @@ class OneAuth:
                     _LOGGER.debug(
                         "authorize -> HTTP %d: %s", resp.status, (await resp.text())[:500]
                     )
+                    if _server_failed(resp.status):
+                        _LOGGER.error(
+                            "The %s login server returned an error (HTTP %d) "
+                            "while issuing the authorization code. This is on "
+                            "the service's side; try again later",
+                            self.brand.name,
+                            resp.status,
+                        )
+                        raise LoginServerError()
                     raise LoginError()
                 redir = resp.headers["Location"]
                 query = parse_qs(urlparse(redir).query)

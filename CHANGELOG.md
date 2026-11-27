@@ -12,7 +12,11 @@ be different code without colliding. For history before the fork, see
 
 ## [Unreleased]
 
-Nothing yet.
+### Changed
+
+- A sign-in the login server fails with an HTTP 5xx now says the error is on
+  the service's side and to try again later, instead of asking you to check
+  your username and password. The log names the login server and the status.
 
 ## [2.7.0-subaru.21] - 2026-11-09
 
