@@ -55,8 +55,25 @@ created when the vehicle reports its reading, so what you see can vary by model.
 
 `<car>` stands for the vehicle's device name, such as `2026_solterra`, with the
 area in front if one is assigned (see [Entity IDs and Sensor
-Names](#entity-ids-and-sensor-names)). Entities marked *Diagnostic* appear in
-the device page's *Diagnostic* card.
+Names](#entity-ids-and-sensor-names)).
+
+### Controls
+
+| Entity | Entity ID | What it does |
+|---|---|---|
+| Doors | `lock.<car>_doors` | Locks and unlocks the doors. |
+| Hatch | `lock.<car>_hatch` | Locks and unlocks the hatch on its own. Only offered where the vehicle takes the command. |
+| Remote start | `switch.<car>_remote_start` | Starts climate preconditioning with the settings saved in the app, despite the name: the command the backend takes is `engine-start`. The switch currently turns itself back off after a few seconds while climate keeps running ([#6](https://github.com/bhaggs/ha-toyota-na/issues/6)). |
+| Hazards | `button.<car>_hazards` | Flashes the hazard lights. The vehicle stops them after about a minute on its own. |
+| Buzzer | `button.<car>_buzzer` | A short beep from the vehicle's external speaker, for finding it in a parking lot. |
+| Horn | `button.<car>_horn` | Two short chirps of the horn. Louder than the buzzer. |
+| Headlights | `button.<car>_headlights` | Turns on the headlights. The vehicle turns them off itself. |
+| Refresh | `button.<car>_refresh` | Re-reads what the servers already hold. Never contacts the vehicle, so it costs nothing. |
+| Poll vehicle | `button.<car>_poll_vehicle` | Wakes the vehicle and tells it to upload fresh state. The only control that touches the vehicle: see [Polling and the 12V battery](#polling-and-the-12v-battery). |
+
+The locks, Remote start, and every button are also available as services.
+
+### Sensors
 
 | Entity | Entity ID | What it does |
 |---|---|---|
@@ -92,26 +109,20 @@ the device page's *Diagnostic* card.
 | Trip A | `sensor.<car>_trip_a` | Trip meter A, as shown in the vehicle. |
 | Trip B | `sensor.<car>_trip_b` | Trip meter B, as shown in the vehicle. |
 | Last updated | `sensor.<car>_last_updated` | When the vehicle last uploaded its telemetry: odometer, trips and location. See ["Last updated" looks out of date](#last-updated-looks-out-of-date). |
-| Next service | `sensor.<car>_next_service` | Distance until the next scheduled service. *Diagnostic.* |
-| Open recalls | `sensor.<car>_open_recalls` | The number of open safety recalls, with the details as an attribute. *Diagnostic.* |
-| Service campaigns | `sensor.<car>_service_campaigns` | The number of open service campaigns, with the details as an attribute. *Diagnostic.* |
-| Key fob battery | `sensor.<car>_key_fob_battery` | The key fob battery as the app's *Health* tab shows it, such as *Good*. Its `last_reported` attribute says when the vehicle last reported it, which can be weeks ago. *Diagnostic.* |
-| Cloud connection | `sensor.<car>_cloud_connection` | How the last read from the servers went: *Connected*, *Unreachable* (no network or DNS), *Service error* (the servers answered with an error) or *Sign-in required*. Stays available while the other readings are unavailable, so automations can alert on it. Shows unavailable only while the integration itself isn't loaded, so treat that as down too. *Diagnostic.* |
-| Doors | `lock.<car>_doors` | Locks and unlocks the doors. |
-| Hatch | `lock.<car>_hatch` | Locks and unlocks the hatch on its own. Only offered where the vehicle takes the command. |
-| Remote start | `switch.<car>_remote_start` | Starts climate preconditioning with the settings saved in the app, despite the name: the command the backend takes is `engine-start`. The switch currently turns itself back off after a few seconds while climate keeps running ([#6](https://github.com/bhaggs/ha-toyota-na/issues/6)). |
-| Hazards | `button.<car>_hazards` | Flashes the hazard lights. The vehicle stops them after about a minute on its own. |
-| Buzzer | `button.<car>_buzzer` | A short beep from the vehicle's external speaker, for finding it in a parking lot. |
-| Horn | `button.<car>_horn` | Two short chirps of the horn. Louder than the buzzer. |
-| Headlights | `button.<car>_headlights` | Turns on the headlights. The vehicle turns them off itself. |
-| Refresh | `button.<car>_refresh` | Re-reads what the servers already hold. Never contacts the vehicle, so it costs nothing. |
-| Poll vehicle | `button.<car>_poll_vehicle` | Wakes the vehicle and tells it to upload fresh state. The only control that touches the vehicle: see [Polling and the 12V battery](#polling-and-the-12v-battery). |
 
 ¹ Installs from before `2.7.0-subaru.19` keep their original IDs,
 `binary_sensor.<car>_trunk` and `binary_sensor.<car>_trunk_lock`: Home Assistant
 doesn't change an entity's ID when its name changes.
 
-The locks, Remote start, and every button are also available as services.
+### Diagnostic
+
+| Entity | Entity ID | What it does |
+|---|---|---|
+| Next service | `sensor.<car>_next_service` | Distance until the next scheduled service. |
+| Open recalls | `sensor.<car>_open_recalls` | The number of open safety recalls, with the details as an attribute. |
+| Service campaigns | `sensor.<car>_service_campaigns` | The number of open service campaigns, with the details as an attribute. |
+| Key fob battery | `sensor.<car>_key_fob_battery` | The key fob battery as the app's *Health* tab shows it, such as *Good*. Its `last_reported` attribute says when the vehicle last reported it, which can be weeks ago. |
+| Cloud connection | `sensor.<car>_cloud_connection` | How the last read from the servers went: *Connected*, *Unreachable* (no network or DNS), *Service error* (the servers answered with an error) or *Sign-in required*. Stays available while the other readings are unavailable, so automations can alert on it. Shows unavailable only while the integration itself isn't loaded, so treat that as down too. |
 
 ### Charging sensor values
 
