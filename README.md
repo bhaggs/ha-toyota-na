@@ -96,6 +96,7 @@ the device page's *Diagnostic* card.
 | Open recalls | `sensor.<car>_open_recalls` | The number of open safety recalls, with the details as an attribute. *Diagnostic.* |
 | Service campaigns | `sensor.<car>_service_campaigns` | The number of open service campaigns, with the details as an attribute. *Diagnostic.* |
 | Key fob battery | `sensor.<car>_key_fob_battery` | The key fob battery as the app's *Health* tab shows it, such as *Good*. Its `last_reported` attribute says when the vehicle last reported it, which can be weeks ago. *Diagnostic.* |
+| Cloud connection | `sensor.<car>_cloud_connection` | How the last read from the servers went: *Connected*, *Unreachable* (no network or DNS), *Service error* (the servers answered with an error) or *Sign-in required*. Stays available while the other readings are unavailable, so automations can alert on it. Shows unavailable only while the integration itself isn't loaded, so treat that as down too. *Diagnostic.* |
 | Doors | `lock.<car>_doors` | Locks and unlocks the doors. |
 | Hatch | `lock.<car>_hatch` | Locks and unlocks the hatch on its own. Only offered where the vehicle takes the command. |
 | Remote start | `switch.<car>_remote_start` | Starts climate preconditioning with the settings saved in the app, despite the name: the command the backend takes is `engine-start`. The switch currently turns itself back off after a few seconds while climate keeps running ([#6](https://github.com/bhaggs/ha-toyota-na/issues/6)). |

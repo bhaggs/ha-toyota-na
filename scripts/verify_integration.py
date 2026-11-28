@@ -1403,7 +1403,9 @@ async def s12_network_outage():
     check("Horn stays available", b_by_id["JF2ZCACC1R8000001-horn"].available is True)
     sensors = []
     await sensor.async_setup_entry(hass, entry, lambda e, *a, **k: sensors.extend(e))
-    check("sensors go unavailable", sensors and all(not x.available for x in sensors))
+    readings_only = [x for x in sensors if x._key != "cloud_connection"]
+    check("sensors go unavailable",
+          readings_only and all(not x.available for x in readings_only))
     from custom_components.toyota_na import binary_sensor, device_tracker, lock
 
     def setup(module):
@@ -1769,6 +1771,96 @@ async def s16_device_info():
     check("...and the VIN as serial number", field("serial_number") == vehicle.vin)
 
 
+async def s17_cloud_connection():
+    import json
+
+    import aiohttp
+    from homeassistant.components.sensor import SensorDeviceClass
+    from homeassistant.const import EntityCategory
+    from homeassistant.exceptions import ConfigEntryAuthFailed
+    from homeassistant.helpers.update_coordinator import UpdateFailed
+
+    from custom_components.toyota_na import sensor
+    from custom_components.toyota_na.coordinator import CLOUD_STATUSES
+
+    hass = new_hass()
+    entry = fake_entry()
+    reauths = []
+    entry.async_start_reauth_if_available = lambda _hass: reauths.append(True)
+    vehicles = [
+        FakeVehicle("JF2ZCACC1R8000001"),
+        FakeVehicle("JF2ZCACC1R8000002", subscribed=False),
+    ]
+    coordinator = make_coordinator(hass, entry, vehicles)
+    hass.data[DOMAIN] = {"e1": {"coordinator": coordinator}}
+    sensors = []
+    await sensor.async_setup_entry(hass, entry, lambda e, *a, **k: sensors.extend(e))
+    cloud = {x.vin: x for x in sensors if x._key == "cloud_connection"}
+
+    print("   -- the entity --")
+    check("one per vehicle, subscribed or not", len(cloud) == 2, str(sorted(cloud)))
+    entity = cloud["JF2ZCACC1R8000001"]
+    check("keyed {vin}-cloud_connection",
+          entity.unique_id == "JF2ZCACC1R8000001-cloud_connection", entity.unique_id)
+    check("an enum sensor", entity.device_class == SensorDeviceClass.ENUM)
+    check("...listing every state", entity.options == list(CLOUD_STATUSES), str(entity.options))
+    check("a diagnostic", entity.entity_category == EntityCategory.DIAGNOSTIC)
+    check("named Cloud connection", entity.name == "Cloud connection", str(entity.name))
+    # native_value, not state: state resolves the translation key, which
+    # needs the entity added to a platform.
+    check("starts connected", entity.native_value == "connected", str(entity.native_value))
+    strings = json.loads(
+        (REPO / "custom_components/toyota_na/translations/en.json").read_text()
+    )
+    labels = strings.get("entity", {}).get("sensor", {}).get("cloud_connection", {}).get("state", {})
+    check("every state has a label", set(labels) == set(CLOUD_STATUSES), str(labels))
+
+    print("   -- through Home Assistant's own refresh --")
+    failing = {"error": None}
+
+    async def update():
+        error = failing["error"]
+        if error is None:
+            return vehicles
+        if isinstance(error, ConfigEntryAuthFailed):
+            raise error
+        try:
+            raise error
+        except Exception as e:
+            raise UpdateFailed(e) from e
+
+    coordinator.update_method = update
+    pushes = []
+    remove_listener = coordinator.async_add_listener(lambda: pushes.append(entity.native_value))
+
+    async def refresh(error):
+        failing["error"] = error
+        pushes.clear()
+        await coordinator.async_refresh()
+        coordinator._async_unsub_refresh()
+        return entity.native_value
+
+    state = await refresh(aiohttp.ServerTimeoutError("Timeout while contacting DNS servers"))
+    check("a network failure is unreachable", state == "unreachable", state)
+    check("...pushed to the entity", pushes == ["unreachable"], str(pushes))
+    check("...which stays available", entity.available is True)
+    state = await refresh(RuntimeError("500 Internal Server Error"))
+    check("a server error after it is service_error", state == "service_error", state)
+    check("...pushed although Home Assistant skips failure after failure",
+          pushes == ["service_error"], str(pushes))
+    state = await refresh(RuntimeError("500 Internal Server Error"))
+    check("the same failure again pushes nothing", pushes == [], str(pushes))
+    state = await refresh(ConfigEntryAuthFailed("token rejected"))
+    check("a rejected sign-in is sign_in_required", state == "sign_in_required", state)
+    check("...pushed to the entity", pushes == ["sign_in_required"], str(pushes))
+    check("...and reauth is started", reauths == [True], str(reauths))
+    state = await refresh(None)
+    check("a successful read is connected again", state == "connected", state)
+    check("...pushed to the entity", pushes == ["connected"], str(pushes))
+    check("...and the readings come back", coordinator.last_update_success is True)
+    remove_listener()
+
+
 SECTIONS = [
     ("1. async_setup, services, options flow", s1_setup_and_services),
     ("2. interval options matrix", s2_interval_matrix),
@@ -1786,6 +1878,7 @@ SECTIONS = [
     ("14. existing entries keep their brand", s14_brand_choice),
     ("15. sign-in failures say why", s15_sign_in_failures),
     ("16. device info", s16_device_info),
+    ("17. cloud connection sensor", s17_cloud_connection),
 ]
 
 

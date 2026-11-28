@@ -44,5 +44,17 @@
           }
         }
       }
+    },
+    "entity": {
+      "sensor": {
+        "cloud_connection": {
+          "state": {
+            "connected": "Connected",
+            "unreachable": "Unreachable",
+            "service_error": "Service error",
+            "sign_in_required": "Sign-in required"
+          }
+        }
+      }
     }
   }

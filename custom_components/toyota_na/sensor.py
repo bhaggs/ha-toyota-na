@@ -6,7 +6,11 @@ from typing import Any, Union, cast
 from toyota_na.vehicle.base_vehicle import ToyotaVehicle, VehicleFeatures
 from toyota_na.vehicle.entity_types.ToyotaNumeric import ToyotaNumeric
 
-from homeassistant.components.sensor import SensorDeviceClass, SensorStateClass
+from homeassistant.components.sensor import (
+    SensorDeviceClass,
+    SensorEntity,
+    SensorStateClass,
+)
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EntityCategory, UnitOfLength
 from homeassistant.core import HomeAssistant
@@ -17,6 +21,13 @@ from homeassistant.util import dt as dt_util
 from . import ev_codes
 from .base_entity import ToyotaNABaseEntity
 from .const import DOMAIN, SENSORS
+from .coordinator import (
+    CLOUD_CONNECTED,
+    CLOUD_SERVICE_ERROR,
+    CLOUD_SIGN_IN_REQUIRED,
+    CLOUD_STATUSES,
+    CLOUD_UNREACHABLE,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -38,6 +49,13 @@ async def async_setup_entry(
     ]["coordinator"]
 
     for vehicle in coordinator.data:
+        # Every vehicle, subscribed or not: it reports on the account's
+        # connection to the cloud, not on anything the vehicle sends.
+        sensors.append(
+            ToyotaCloudConnectionSensor(
+                coordinator, "cloud_connection", "Cloud connection", vehicle.vin
+            )
+        )
         for feature_sensor in SENSORS:
             feature = vehicle.features.get(
                 cast(VehicleFeatures, feature_sensor["feature"])
@@ -398,3 +416,45 @@ class ToyotaNumericSensor(ToyotaNABaseEntity):
         # presence of a unit as "this entity is numeric" - which draws a line
         # chart over states that are now words, plotting nothing.
         return self._unit_of_measurement or None
+
+
+class ToyotaCloudConnectionSensor(ToyotaNABaseEntity, SensorEntity):
+    """How the last read from the cloud went, for automations to act on.
+
+    Every other reading goes unavailable while cloud reads fail, which says
+    something is wrong but not what. This one stays available and names the
+    failure, so an automation can tell a network drop from the service failing
+    from a sign-in that needs the user (bhaggs/ha-toyota-na#29).
+
+    It reports on the whole account, since one read covers every vehicle on
+    it, but sits on each vehicle's device: that is where people look for it.
+    While the integration is not loaded at all - setup retrying, or a sign-in
+    needed before setup could finish - it has no state and shows unavailable.
+    """
+
+    _attr_device_class = SensorDeviceClass.ENUM
+    _attr_options = list(CLOUD_STATUSES)
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    # For the state labels only: the name is set explicitly.
+    _attr_translation_key = "cloud_connection"
+
+    _ICONS = {
+        CLOUD_CONNECTED: "mdi:cloud-check-outline",
+        CLOUD_UNREACHABLE: "mdi:cloud-off-outline",
+        CLOUD_SERVICE_ERROR: "mdi:cloud-alert-outline",
+        CLOUD_SIGN_IN_REQUIRED: "mdi:account-alert-outline",
+    }
+
+    @property
+    def available(self) -> bool:
+        # The point of it: still reporting when every reading has gone
+        # unavailable.
+        return True
+
+    @property
+    def native_value(self) -> str:
+        return getattr(self.coordinator, "cloud_status", CLOUD_CONNECTED)
+
+    @property
+    def icon(self) -> str:
+        return self._ICONS.get(self.native_value, "mdi:cloud-question-outline")

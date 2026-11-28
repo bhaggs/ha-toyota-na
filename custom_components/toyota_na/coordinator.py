@@ -30,6 +30,7 @@ from toyota_na.vehicle.base_vehicle import ToyotaVehicle, VehicleFeatures
 
 from homeassistant.const import ATTR_DEVICE_ID
 from homeassistant.core import Context, HomeAssistant, callback
+from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
@@ -45,6 +46,20 @@ CAUSE_TTL_SECONDS = 120
 # clears in minutes; waiting a full interval (an hour, for some) to notice
 # was the problem in bhaggs/ha-toyota-na#27.
 CONNECTION_RETRY_SECONDS = (60, 120, 300, 600)
+
+
+# The Cloud connection sensor's states. Permanent once released: automations
+# match on them, and the labels shown are translated separately.
+CLOUD_CONNECTED = "connected"
+CLOUD_UNREACHABLE = "unreachable"
+CLOUD_SERVICE_ERROR = "service_error"
+CLOUD_SIGN_IN_REQUIRED = "sign_in_required"
+CLOUD_STATUSES = (
+    CLOUD_CONNECTED,
+    CLOUD_UNREACHABLE,
+    CLOUD_SERVICE_ERROR,
+    CLOUD_SIGN_IN_REQUIRED,
+)
 
 
 def is_connection_error(error: BaseException | None) -> bool:
@@ -150,6 +165,10 @@ class ToyotaCoordinator(DataUpdateCoordinator[list[ToyotaVehicle]]):
             self.update_contexts[vin] = cause
 
     connection_failures = 0
+    # How the last cloud read went, for the Cloud connection sensor, and what
+    # the entities were last told. See _async_refresh.
+    cloud_status = CLOUD_CONNECTED
+    _notified_cloud_status = CLOUD_CONNECTED
 
     async def _async_update_data(self) -> list[ToyotaVehicle]:
         # Nothing left over from a dispatch that never happened may leak into
@@ -157,7 +176,13 @@ class ToyotaCoordinator(DataUpdateCoordinator[list[ToyotaVehicle]]):
         self.update_contexts = {}
         try:
             vehicles = await super()._async_update_data()
+        except ConfigEntryAuthFailed:
+            self.cloud_status = CLOUD_SIGN_IN_REQUIRED
+            raise
         except UpdateFailed as err:
+            self.cloud_status = (
+                CLOUD_UNREACHABLE if is_connection_error(err) else CLOUD_SERVICE_ERROR
+            )
             if is_connection_error(err):
                 delay = CONNECTION_RETRY_SECONDS[
                     min(self.connection_failures, len(CONNECTION_RETRY_SECONDS) - 1)
@@ -169,9 +194,21 @@ class ToyotaCoordinator(DataUpdateCoordinator[list[ToyotaVehicle]]):
                 # usual interval, for this one attempt.
                 err.retry_after = delay
             raise
+        except Exception:
+            self.cloud_status = CLOUD_SERVICE_ERROR
+            raise
+        self.cloud_status = CLOUD_CONNECTED
         self.connection_failures = 0
         self._async_resolve_causes(vehicles)
         return vehicles
+
+    async def _async_refresh(self, *args, **kwargs) -> None:
+        await super()._async_refresh(*args, **kwargs)
+        # Home Assistant tells entities nothing when a failure follows a
+        # failure, so a server error turning into an unreachable network, or
+        # into a sign-in, would never reach the Cloud connection sensor.
+        if self.cloud_status != self._notified_cloud_status:
+            self.async_update_listeners()
 
     @callback
     def _async_resolve_causes(self, vehicles: list[ToyotaVehicle] | None) -> None:
@@ -214,6 +251,7 @@ class ToyotaCoordinator(DataUpdateCoordinator[list[ToyotaVehicle]]):
 
     @callback
     def async_update_listeners(self) -> None:
+        self._notified_cloud_status = self.cloud_status
         try:
             super().async_update_listeners()
         finally:

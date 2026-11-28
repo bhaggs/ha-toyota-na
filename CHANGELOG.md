@@ -12,6 +12,14 @@ be different code without colliding. For history before the fork, see
 
 ## [Unreleased]
 
+### Added
+
+- A **Cloud connection** diagnostic sensor on each vehicle: *Connected*,
+  *Unreachable*, *Service error* or *Sign-in required*. It stays available
+  while every other reading is unavailable, so an automation can notice when
+  the integration stops getting data and why. It shows unavailable only while
+  the integration itself isn't loaded.
+
 ### Changed
 
 - A sign-in the login server fails with an HTTP 5xx now says the error is on
