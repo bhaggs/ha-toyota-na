@@ -12,6 +12,10 @@ be different code without colliding. For history before the fork, see
 
 ## [Unreleased]
 
+Nothing yet.
+
+## [2.7.0-subaru.21] - 2026-11-28
+
 ### Added
 
 - A **Cloud connection** diagnostic sensor on each vehicle: *Connected*,
@@ -19,14 +23,6 @@ be different code without colliding. For history before the fork, see
   while every other reading is unavailable, so an automation can notice when
   the integration stops getting data and why. It shows unavailable only while
   the integration itself isn't loaded.
-
-### Changed
-
-- A sign-in the login server fails with an HTTP 5xx now says the error is on
-  the service's side and to try again later, instead of asking you to check
-  your username and password. The log names the login server and the status.
-
-## [2.7.0-subaru.21] - 2026-11-09
 
 ### Changed
 
@@ -39,6 +35,9 @@ be different code without colliding. For history before the fork, see
   when the gateway in front of the login server refuses the request outright,
   usually because of a VPN, a hosted server, or a location outside the
   service's region.
+- A sign-in the login server fails with an HTTP 5xx now says the error is on
+  the service's side and to try again later, instead of asking you to check
+  your username and password. The log names the login server and the status.
 
 ## [2.7.0-subaru.20] - 2026-10-20
 
