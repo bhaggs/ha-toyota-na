@@ -17,7 +17,12 @@ This is a fork of [widewing/ha-toyota-na](https://github.com/widewing/ha-toyota-
 
 Requires Home Assistant 2026.8 or later.
 
+<!-- ha-marketplace:exclude-start -->
 **Home Assistant 2026.11 and later**, through the built-in Marketplace:
+
+[![Open your Home Assistant instance and open this repository in the Marketplace.](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=bhaggs&repository=ha-toyota-na&category=integration)
+
+Or add it by hand:
 
 1. **Settings → Marketplace → Add from link**
 2. Enter `https://github.com/bhaggs/ha-toyota-na` and select **Add**. The first
@@ -34,12 +39,13 @@ Requires Home Assistant 2026.8 or later.
 4. **Settings → Devices & Services → Add Integration**, search for
    *Subaru / Toyota (North America)*
 
-Then, on the sign-in form, change **Brand** to **Subaru**. It starts on Toyota,
-and Subaru credentials are rejected there. Sign in with your SubaruConnect username
-and password, and enter the one-time code sent to your email or phone.
-
 Upgrading to 2026.11 moves a HACS install into the Marketplace on its own; there
 is nothing to redo.
+<!-- ha-marketplace:exclude-end -->
+
+On the sign-in form, change **Brand** to **Subaru**. It starts on Toyota,
+and Subaru credentials are rejected there. Sign in with your SubaruConnect username
+and password, and enter the one-time code sent to your email or phone.
 
 To test prereleases on 2026.11 or later, turn them on for this repository:
 **Settings → Devices & Services → Marketplace**, open the repository's device, enable the
