@@ -12,6 +12,10 @@ be different code without colliding. For history before the fork, see
 
 ## [Unreleased]
 
+Nothing yet.
+
+## [2.7.0-subaru.22] - 2026-12-12
+
 ### Fixed
 
 - A scheduled update and a Refresh press arriving together no longer ask you to
