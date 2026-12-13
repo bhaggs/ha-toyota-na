@@ -9,6 +9,7 @@ Here the URLs are per-instance, derived from the brand passed to __init__.
 
 The callback loop also carries this fork's OTP support, which upstream lacks.
 """
+import asyncio
 import json
 import logging
 import random
@@ -96,6 +97,8 @@ class OneAuth:
         # Built lazily in _session(): aiohttp.CookieJar() requires a running
         # event loop, and this class must stay constructible from sync code.
         self._cookie_jar = None
+        # Lazy for the same reason as the cookie jar.
+        self._refresh_lock = None
         if initial_tokens:
             try:
                 self.set_tokens(initial_tokens)
@@ -334,20 +337,39 @@ class OneAuth:
         raise TokenRefreshError(f"token endpoint returned HTTP {status}")
 
     async def check_tokens(self):
+        """Refresh the tokens if they are due, one caller at a time.
+
+        The server rotates the refresh token on every use. Two callers that
+        found the tokens due at once - a scheduled update and a Refresh press -
+        both sent the same refresh token; the first got new tokens and the
+        second was refused with invalid_grant, which asked the user to sign in
+        again for no reason (bhaggs/ha-toyota-na#29). So refreshes are
+        serialized, and whoever waited checks again before sending its own.
+        """
         if self._expires_at is None:
             raise NotLoggedIn()
-        now = datetime.utcnow().timestamp()
-        if self._expires_at < now:
-            try:
+        if not self._refresh_due():
+            return
+        if self._refresh_lock is None:
+            self._refresh_lock = asyncio.Lock()
+        async with self._refresh_lock:
+            if not self._refresh_due():
+                return
+            if self._expires_at < datetime.utcnow().timestamp():
+                try:
+                    await self.refresh_tokens()
+                except LoginError:
+                    raise TokenExpired()
+            else:
                 await self.refresh_tokens()
-            except LoginError:
-                raise TokenExpired()
-        elif self._refresh_secs > 0 and now > self._updated_at + self._refresh_secs:
-            await self.refresh_tokens()
-        elif self._refresh_secs < 0 and now > self._expires_at + self._refresh_secs:
-            await self.refresh_tokens()
-        elif self._refresh_secs == 0:
-            await self.refresh_tokens()
+
+    def _refresh_due(self):
+        now = datetime.utcnow().timestamp()
+        if self._expires_at < now or self._refresh_secs == 0:
+            return True
+        if self._refresh_secs > 0:
+            return now > self._updated_at + self._refresh_secs
+        return now > self._expires_at + self._refresh_secs
 
     def logged_in(self):
         return bool(

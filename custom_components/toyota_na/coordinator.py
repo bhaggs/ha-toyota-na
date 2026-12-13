@@ -28,6 +28,7 @@ import time
 import aiohttp
 from toyota_na.vehicle.base_vehicle import ToyotaVehicle, VehicleFeatures
 
+from homeassistant.config_entries import SOURCE_REAUTH
 from homeassistant.const import ATTR_DEVICE_ID
 from homeassistant.core import Context, HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryAuthFailed
@@ -169,6 +170,8 @@ class ToyotaCoordinator(DataUpdateCoordinator[list[ToyotaVehicle]]):
     # the entities were last told. See _async_refresh.
     cloud_status = CLOUD_CONNECTED
     _notified_cloud_status = CLOUD_CONNECTED
+    # Set when a read asks Home Assistant for a sign-in. See _async_end_reauth.
+    reauth_requested = False
 
     async def _async_update_data(self) -> list[ToyotaVehicle]:
         # Nothing left over from a dispatch that never happened may leak into
@@ -178,6 +181,7 @@ class ToyotaCoordinator(DataUpdateCoordinator[list[ToyotaVehicle]]):
             vehicles = await super()._async_update_data()
         except ConfigEntryAuthFailed:
             self.cloud_status = CLOUD_SIGN_IN_REQUIRED
+            self.reauth_requested = True
             raise
         except UpdateFailed as err:
             self.cloud_status = (
@@ -199,8 +203,27 @@ class ToyotaCoordinator(DataUpdateCoordinator[list[ToyotaVehicle]]):
             raise
         self.cloud_status = CLOUD_CONNECTED
         self.connection_failures = 0
+        if self.reauth_requested:
+            self._async_end_reauth()
         self._async_resolve_causes(vehicles)
         return vehicles
+
+    @callback
+    def _async_end_reauth(self) -> None:
+        """Withdraw a sign-in request that a successful read has disproved.
+
+        Home Assistant leaves a reauth flow, and the repair that goes with it,
+        open until the user finishes it, even once the account is reachable
+        again. A read that succeeds means the stored tokens work, so the prompt
+        is stale. Aborting the flow also deletes its repair
+        (bhaggs/ha-toyota-na#29).
+        """
+        self.reauth_requested = False
+        flows = list(self.config_entry.async_get_active_flows(self.hass, {SOURCE_REAUTH}))
+        for flow in flows:
+            self.hass.config_entries.flow.async_abort(flow["flow_id"])
+        if flows:
+            self.logger.info("Cloud reads work again; withdrawing the request to sign in")
 
     async def _async_refresh(self, *args, **kwargs) -> None:
         await super()._async_refresh(*args, **kwargs)

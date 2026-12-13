@@ -1787,6 +1787,15 @@ async def s17_cloud_connection():
     entry = fake_entry()
     reauths = []
     entry.async_start_reauth_if_available = lambda _hass: reauths.append(True)
+    # A reauth flow left open by the sign-in request, and the flow manager
+    # Home Assistant would abort it through.
+    open_flows = {}
+    entry.async_get_active_flows = lambda _hass, sources: (
+        f for f in open_flows.values() if f["context"]["source"] in sources
+    )
+    hass.config_entries = types.SimpleNamespace(
+        flow=types.SimpleNamespace(async_abort=lambda flow_id: open_flows.pop(flow_id))
+    )
     vehicles = [
         FakeVehicle("JF2ZCACC1R8000001"),
         FakeVehicle("JF2ZCACC1R8000002", subscribed=False),
@@ -1854,11 +1863,90 @@ async def s17_cloud_connection():
     check("a rejected sign-in is sign_in_required", state == "sign_in_required", state)
     check("...pushed to the entity", pushes == ["sign_in_required"], str(pushes))
     check("...and reauth is started", reauths == [True], str(reauths))
+    open_flows["f1"] = {"flow_id": "f1", "context": {"source": "reauth"}}
     state = await refresh(None)
     check("a successful read is connected again", state == "connected", state)
     check("...pushed to the entity", pushes == ["connected"], str(pushes))
     check("...and the readings come back", coordinator.last_update_success is True)
+    check("...and the stale sign-in request is withdrawn", open_flows == {}, str(open_flows))
+    open_flows["f2"] = {"flow_id": "f2", "context": {"source": "reauth"}}
+    await refresh(None)
+    check("a read that requested no sign-in leaves flows alone", "f2" in open_flows, str(open_flows))
     remove_listener()
+
+
+async def s18_token_refresh_race():
+    # bhaggs/ha-toyota-na#29: the server rotates the refresh token on every
+    # use, so a second refresh sending the same one is refused as
+    # invalid_grant. Two callers finding the tokens due at once must not both
+    # send it.
+    import json
+
+    from toyota_na.exceptions import TokenExpired
+
+    from custom_components.toyota_na.oneapi import OneAuth
+
+    now = time.time()
+    server = {"refresh": "r0", "issued": 0, "sent": []}
+
+    async def token_request(self, data):
+        server["sent"].append(data["refresh_token"])
+        # Yield, as a real request would, so a second caller can get in.
+        for _ in range(3):
+            await REAL_SLEEP(0)
+        if data["refresh_token"] != server["refresh"]:
+            self._raise_token_failure(400, json.dumps({"error": "invalid_grant"}))
+        server["issued"] += 1
+        server["refresh"] = f"r{server['issued']}"
+        self._extract_tokens({
+            "id_token": "id", "access_token": f"a{server['issued']}",
+            "refresh_token": server["refresh"], "expires_in": 3600,
+        })
+
+    def tokens(expires_at, updated_at):
+        return {
+            "access_token": "a0", "refresh_token": "r0", "id_token": "id",
+            "expires_at": expires_at, "updated_at": updated_at, "guid": "g",
+        }
+
+    with patch.object(OneAuth, "_token_request", token_request), patch.object(
+        OneAuth, "_decode_id_token", lambda self: {"sub": "g"}
+    ):
+        # Due for the proactive refresh, as at 09:15:16 in the report.
+        auth = OneAuth(brand="S", initial_tokens=tokens(now + 3000, now - 400))
+        results = await asyncio.gather(
+            auth.get_access_token(), auth.get_access_token(), return_exceptions=True
+        )
+        check("two callers due at once both succeed",
+              not any(isinstance(r, Exception) for r in results), str(results))
+        check("...with one refresh sent", server["sent"] == ["r0"], str(server["sent"]))
+        check("...and both get the new token", results == ["a1", "a1"], str(results))
+        check("...which is kept for the next refresh", auth._refresh_token == "r1")
+
+        server["sent"].clear()
+        check("a fresh token sends nothing", await auth.get_access_token() == "a1"
+              and server["sent"] == [], str(server["sent"]))
+
+        # Expired outright: still one refresh between them.
+        server.update(refresh="r0", issued=0, sent=[])
+        auth = OneAuth(brand="S", initial_tokens=tokens(now - 10, now - 4000))
+        results = await asyncio.gather(
+            auth.get_access_token(), auth.get_access_token(), return_exceptions=True
+        )
+        check("an expired token is refreshed once for both",
+              results == ["a1", "a1"] and server["sent"] == ["r0"],
+              f"{results} {server['sent']}")
+
+        # A refresh token the server really has revoked is still reported.
+        server.update(refresh="revoked", issued=0, sent=[])
+        auth = OneAuth(brand="S", initial_tokens=tokens(now - 10, now - 4000))
+        raised = None
+        try:
+            await auth.get_access_token()
+        except Exception as e:
+            raised = e
+        check("a revoked refresh token still asks for a sign-in",
+              isinstance(raised, TokenExpired), repr(raised))
 
 
 SECTIONS = [
@@ -1879,6 +1967,7 @@ SECTIONS = [
     ("15. sign-in failures say why", s15_sign_in_failures),
     ("16. device info", s16_device_info),
     ("17. cloud connection sensor", s17_cloud_connection),
+    ("18. concurrent token refreshes", s18_token_refresh_race),
 ]
 
 

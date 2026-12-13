@@ -12,7 +12,14 @@ be different code without colliding. For history before the fork, see
 
 ## [Unreleased]
 
-Nothing yet.
+### Fixed
+
+- A scheduled update and a Refresh press arriving together no longer ask you to
+  sign in again. Both sent the same refresh token, and the server refused the
+  second one. Token refreshes now run one at a time.
+- A sign-in request clears itself, along with its repair, once cloud reads
+  succeed again. Before, it stayed until you signed in or reloaded the
+  integration.
 
 ## [2.7.0-subaru.21] - 2026-11-28
 
