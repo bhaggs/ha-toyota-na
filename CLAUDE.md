@@ -63,7 +63,7 @@ checks the logbook end to end:
 
 ```sh
 uv venv -p 3.14 /tmp/ha-venv
-uv pip install -p /tmp/ha-venv "homeassistant==2026.9.3" "toyota-na==2.1.1" \
+uv pip install -p /tmp/ha-venv "homeassistant==2026.12.3" "toyota-na==2.1.1" \
     SQLAlchemy fnv-hash-fast psutil-home-assistant
 /tmp/ha-venv/bin/python scripts/verify_integration.py
 ```

@@ -172,6 +172,22 @@ class ToyotaCoordinator(DataUpdateCoordinator[list[ToyotaVehicle]]):
     _notified_cloud_status = CLOUD_CONNECTED
     # Set when a read asks Home Assistant for a sign-in. See _async_end_reauth.
     reauth_requested = False
+    # True while the integration is loading. See async_config_entry_first_refresh.
+    _loading = False
+
+    async def async_config_entry_first_refresh(self) -> None:
+        """Load the first data, leaving retries to Home Assistant.
+
+        A failure here makes Home Assistant set the entry up again on its own
+        backoff, starting at five seconds. From 2026.11 it waits for our
+        retry_after instead whenever that is longer, and each attempt is a new
+        coordinator, so the early retries would all wait a minute.
+        """
+        self._loading = True
+        try:
+            await super().async_config_entry_first_refresh()
+        finally:
+            self._loading = False
 
     async def _async_update_data(self) -> list[ToyotaVehicle]:
         # Nothing left over from a dispatch that never happened may leak into
@@ -187,7 +203,7 @@ class ToyotaCoordinator(DataUpdateCoordinator[list[ToyotaVehicle]]):
             self.cloud_status = (
                 CLOUD_UNREACHABLE if is_connection_error(err) else CLOUD_SERVICE_ERROR
             )
-            if is_connection_error(err):
+            if is_connection_error(err) and not self._loading:
                 delay = CONNECTION_RETRY_SECONDS[
                     min(self.connection_failures, len(CONNECTION_RETRY_SECONDS) - 1)
                 ]

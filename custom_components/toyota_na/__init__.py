@@ -41,6 +41,11 @@ from homeassistant.helpers import config_validation as cv, device_registry as dr
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.update_coordinator import UpdateFailed
 
+try:
+    from homeassistant.helpers.update_coordinator import UpdateFailedUnreachable
+except ImportError:  # Home Assistant before 2026.12
+    UpdateFailedUnreachable = UpdateFailed
+
 from .websocket_handler import ToyotaWebSocketHandler
 
 from .const import (
@@ -82,24 +87,18 @@ async def async_setup(hass: HomeAssistant, _processed_config) -> bool:
             _LOGGER.warning("Device does not exist")
             return
 
-        # There is currently not a case with this integration where
-        # the device will have more or less than one config entry
-        if len(device.config_entries) == 0:
-            _LOGGER.warning("Device missing config entry")
+        # A device belongs to exactly one config entry. The plural
+        # config_entries is deprecated and stops working in Home Assistant
+        # 2027.10.
+        entry_data = hass.data.get(DOMAIN, {}).get(device.config_entry_id)
+        if entry_data is None:
+            _LOGGER.warning("Config entry not found")
             return
 
-        for entry_id in device.config_entries:
-            if entry_id not in hass.data[DOMAIN]:
-                _LOGGER.warning("Config entry not found")
-                continue
-
-            if "coordinator" not in hass.data[DOMAIN][entry_id]:
-                _LOGGER.warning("Coordinator not found")
-                continue
-
-            coordinator = hass.data[DOMAIN][entry_id]["coordinator"]
-            if coordinator.data is None:
-                _LOGGER.warning("No coordinator data")
+        coordinator = entry_data.get("coordinator")
+        if coordinator is None:
+            _LOGGER.warning("Coordinator not found")
+            return
 
         if coordinator.data is None:
             _LOGGER.warning("No coordinator data")
@@ -164,13 +163,11 @@ async def async_setup(hass: HomeAssistant, _processed_config) -> bool:
         device = device_registry.async_get(service_call.data["vehicle"])
         command = service_call.data["command"]
 
-        if device is None or not device.config_entries:
+        if device is None:
             raise HomeAssistantError("Vehicle device not found")
 
-        for entry_id in device.config_entries:
-            entry_data = hass.data[DOMAIN].get(entry_id)
-            if not entry_data:
-                continue
+        entry_data = hass.data.get(DOMAIN, {}).get(device.config_entry_id)
+        if entry_data:
             client = entry_data["toyota_na_client"]
             for identifier in device.identifiers:
                 if identifier[0] != DOMAIN:
@@ -402,8 +399,10 @@ async def update_vehicles_status(hass: HomeAssistant, client: OneClient, entry: 
                 e,
             )
             _LOGGER.debug("Connection failure detail", exc_info=True)
-        else:
-            _LOGGER.exception("Error fetching data")
+            # Home Assistant logs this one at info, so the line above is the
+            # only one the outage puts in the log at the default level.
+            raise UpdateFailedUnreachable(e) from e
+        _LOGGER.exception("Error fetching data")
         raise UpdateFailed(e) from e
 
 
