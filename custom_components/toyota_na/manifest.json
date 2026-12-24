@@ -5,6 +5,7 @@
     "categories": ["vehicles_transport.cars_evs", "energy.ev_charging"],
     "codeowners": ["@bhaggs", "@vanstinator", "@widewing"],
     "config_flow": true,
+    "connectivity": ["cloud"],
     "documentation": "https://github.com/bhaggs/ha-toyota-na",
     "iot_class": "cloud_polling",
     "issue_tracker": "https://github.com/bhaggs/ha-toyota-na/issues",

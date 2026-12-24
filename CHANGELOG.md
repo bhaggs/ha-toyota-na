@@ -12,7 +12,24 @@ be different code without colliding. For history before the fork, see
 
 ## [Unreleased]
 
-Nothing yet.
+### Added
+
+- The integration declares that it connects through the cloud, so it appears
+  when the Marketplace is filtered by connection type (#33).
+
+### Changed
+
+- On Home Assistant 2026.12 and later, losing the connection to the servers
+  logs one warning. Home Assistant's own error for the same failure is now
+  logged at info level (#31).
+
+### Fixed
+
+- The integration's actions no longer use a device property that stops working
+  in Home Assistant 2027.10, and no longer log a warning about it (#30).
+- If the internet is down while Home Assistant starts, the integration tries
+  again after about 5 seconds rather than 60. Home Assistant 2026.11 had
+  started applying the longer delay to startup (#32).
 
 ## [2.7.0-subaru.22] - 2026-12-12
 

@@ -8,7 +8,7 @@ async_setup_entry and the timers, and asserts on behaviour.
 
 Requires Python 3.14.2 or later (Home Assistant's own floor), and:
 
-    pip install "homeassistant==2026.9.2" "toyota-na==2.1.1" \\
+    pip install "homeassistant==2026.12.3" "toyota-na==2.1.1" \\
         SQLAlchemy fnv-hash-fast psutil-home-assistant
 
 The last three are the recorder's requirements, needed for the end-to-end
@@ -50,6 +50,8 @@ from homeassistant.helpers import (  # noqa: E402
     device_registry as dr,
     entity_registry as er,
 )
+from homeassistant.exceptions import ConfigEntryNotReady, HomeAssistantError  # noqa: E402
+from homeassistant.helpers import update_coordinator  # noqa: E402
 from homeassistant.helpers.update_coordinator import CoordinatorEntity  # noqa: E402
 import homeassistant.util.dt as dt_util  # noqa: E402
 
@@ -636,6 +638,60 @@ async def s8_cause_routing():
     check("the matching vehicle's entity sets the context", seen == [marker], str(seen))
 
 
+async def actions_through_the_registry(hass, vin):
+    """Run the integration's actions against a real device registry entry.
+
+    Called while frame reports are being captured, so a deprecated device
+    property read by a handler fails the check there.
+    """
+    entry = types.SimpleNamespace(
+        entry_id="entry-actions", domain=DOMAIN, title="Subaru", subentries={},
+        disabled_by=None, pref_disable_new_entities=False,
+    )
+    with patch.object(hass.config_entries, "async_get_entry", return_value=entry):
+        device = dr.async_get(hass).async_get_or_create(
+            config_entry_id=entry.entry_id, identifiers={(DOMAIN, vin)}, name="Solterra"
+        )
+    vehicle = FakeVehicle(vin)
+    refreshes, raw = [], []
+
+    async def request_refresh():
+        refreshes.append(True)
+
+    async def remote_request(command_vin, command):
+        raw.append((command_vin, command))
+
+    coordinator = types.SimpleNamespace(
+        data=[vehicle], async_set_cause=lambda *_: None, async_request_refresh=request_refresh
+    )
+    await async_setup(hass, {})
+
+    async def act(action, **data):
+        await hass.services.async_call(
+            DOMAIN, action, {"vehicle": device.id, **data}, blocking=True
+        )
+
+    # Nothing loaded for the entry yet: refused, not a crash.
+    await act("refresh")
+    try:
+        await act("send_command", command="buzzer-warning")
+        refused = False
+    except HomeAssistantError:
+        refused = True
+    check("actions for an entry that isn't loaded do nothing", not refreshes and not raw and refused)
+
+    hass.data.setdefault(DOMAIN, {})[entry.entry_id] = {
+        "coordinator": coordinator,
+        "toyota_na_client": types.SimpleNamespace(remote_request_17cyplus=remote_request),
+    }
+    await act("refresh")
+    check("the refresh action refreshes", len(refreshes) == 1)
+    await act("door_lock")
+    check("the door_lock action reaches the vehicle", len(vehicle.sent) == 1, str(vehicle.sent))
+    await act("send_command", command="buzzer-warning")
+    check("the send_command action reaches the vehicle", raw == [(vin, "buzzer-warning")], str(raw))
+
+
 async def s9_logbook_end_to_end():
     """The contract Activity details actually reads: context_* on a logbook row."""
     from homeassistant.components.logbook import _process_logbook_platform
@@ -741,6 +797,7 @@ async def s9_logbook_end_to_end():
         hass.states.async_set(entity_id, "pressed", context=press)
         hass.states.async_set(entity_id, "uncaused")
         await hass.async_block_till_done()
+        await actions_through_the_registry(hass, vin)
         await recorder.async_block_till_done()
     finally:
         frame_log.removeHandler(reports)
@@ -1393,6 +1450,27 @@ async def s12_network_outage():
     remove_listener()
     coordinator._async_unsub_refresh()
 
+    print("   -- while loading --")
+    loading = make_coordinator(hass, fake_entry(), None)
+    loading.update_interval = timedelta(hours=1)
+    loading.update_method = update
+    not_ready = None
+    try:
+        await loading.async_config_entry_first_refresh()
+    except ConfigEntryNotReady as err:
+        not_ready = err
+    check("a failed load asks Home Assistant to retry", not_ready is not None)
+    # Home Assistant only passes this on from 2026.11, so look at both ends.
+    check("...on its own backoff, not ours",
+          getattr(not_ready, "retry_after", None) is None
+          and loading.last_exception.retry_after is None)
+    try:
+        await loading._async_update_data()
+        after = None
+    except UpdateFailed as err:
+        after = err.retry_after
+    check("once loaded, our delay applies again", after == 60, str(after))
+
     print("   -- buttons during an outage --")
     hass.data[DOMAIN] = {"e1": {"coordinator": coordinator}}
     buttons = []
@@ -1471,6 +1549,29 @@ async def s12_network_outage():
           any(r[0] == logging.DEBUG and r[2] for r in records))
     check("other failures still log the error with a traceback",
           any(r[0] == logging.ERROR and r[1] == "Error fetching data" and r[2] for r in records))
+
+    async def logged_by_refresh(error):
+        """Everything one failed refresh logs, Home Assistant's part included."""
+        records.clear()
+        c = ToyotaCoordinator(
+            hass, logger, config_entry=entry, name=DOMAIN, update_interval=None,
+            update_method=lambda: update_vehicles_status(hass, Client(error), entry),
+        )
+        logger.addHandler(grab)
+        logger.setLevel(logging.DEBUG)
+        try:
+            await c.async_refresh()
+        finally:
+            logger.removeHandler(grab)
+            logger.setLevel(old_level)
+        return [r[1] for r in records if r[0] >= logging.WARNING]
+
+    lines = await logged_by_refresh(outage())
+    # Before 2026.12 Home Assistant has no quieter way to report this.
+    expected = 1 if hasattr(update_coordinator, "UpdateFailedUnreachable") else 2
+    check("an outage logs nothing beyond that warning on 2026.12+", len(lines) == expected, str(lines))
+    lines = await logged_by_refresh(RuntimeError("500 Internal Server Error"))
+    check("a server error is still logged by Home Assistant too", len(lines) == 2, str(lines))
 
 
 async def s13_brand_images():
