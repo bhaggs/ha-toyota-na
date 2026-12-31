@@ -12,6 +12,10 @@ be different code without colliding. For history before the fork, see
 
 ## [Unreleased]
 
+Nothing yet.
+
+## [2.7.0-subaru.22] - 2026-12-31
+
 ### Added
 
 - The integration declares that it connects through the cloud, so it appears
@@ -30,11 +34,6 @@ be different code without colliding. For history before the fork, see
 - If the internet is down while Home Assistant starts, the integration tries
   again after about 5 seconds rather than 60. Home Assistant 2026.11 had
   started applying the longer delay to startup (#32).
-
-## [2.7.0-subaru.22] - 2026-12-12
-
-### Fixed
-
 - A scheduled update and a Refresh press arriving together no longer ask you to
   sign in again. Both sent the same refresh token, and the server refused the
   second one. Token refreshes now run one at a time.
