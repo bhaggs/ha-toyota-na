@@ -437,3 +437,6 @@ authentication.
 Subaru support rests on APK reverse-engineering done independently by
 [@adepssimius](https://github.com/adepssimius) and
 [@keithnet](https://github.com/keithnet).
+
+Developed with AI coding agents under the direction and review of
+[@bhaggs](https://github.com/bhaggs).
